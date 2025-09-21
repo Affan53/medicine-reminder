@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>💊 Stylish Medicine Reminder</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4f46e5">
+<style>
+/* ===== Global Styles ===== */
+body {
+    font-family: 'Roboto', sans-serif;
+    background: linear-gradient(135deg, #a1c4fd, #c2e9fb);
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+}
+.container {
+    max-width: 600px;
+    margin: 50px auto;
+    padding: 30px;
+    background: #ffffffcc;
+    backdrop-filter: blur(10px);
+    border-radius: 25px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+    display: none;
+    transition: transform 0.3s ease;
+}
+input, select, button {
+    width: 100%;
+    padding: 14px 20px;
+    margin: 12px 0;
+    border-radius: 15px;
+    border: 1px solid #ddd;
+    font-size: 1rem;
+    box-sizing: border-box;
+    transition: all 0.3s ease;
+}
+input:focus, select:focus {
+    border-color: #4f46e5;
+    box-shadow: 0 0 8px rgba(79,70,229,0.3);
+    outline: none;
+}
+button {
+    cursor: pointer;
+    background: linear-gradient(135deg, #4f46e5, #8b5cf6);
+    color: #fff;
+    font-weight: bold;
+    border: none;
+    transition: all 0.3s ease;
+    box-shadow: 0 5px 15px rgba(79,70,229,0.3);
+}
+button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(79,70,229,0.4);
+}
+h1 {
+    text-align: center;
+    color: #4f46e5;
+    font-size: 2rem;
+    margin-bottom: 20px;
+}
+.list {
+    margin-top: 25px;
+}
+.reminder {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    border-radius: 15px;
+    margin-bottom: 12px;
+    background: #f3f4f6;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    transition: transform 0.2s ease;
+}
+.reminder:hover { transform: scale(1.02); }
+.reminder b { color: #4f46e5; }
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+}
+.modal {
+    background: #ffffffee;
+    padding: 30px 25px;
+    border-radius: 25px;
+    text-align: center;
+    max-width: 90%;
+    box-shadow: 0 15px 35px rgba(0,0,0,0.3);
+    animation: modalFade 0.3s ease;
+}
+.modal h2 { margin-top:0; color:#4f46e5; font-size:1.8rem; }
+.modal button { width:auto; margin:10px 8px 0 8px; }
+#authModal .modal { max-width:400px; }
+#authModal input { text-align:center; }
+#switchAuthMode { display:block; margin-top:15px; color:#4f46e5; cursor:pointer; font-weight:bold; text-decoration:underline; }
+#btnLogout { background: #ef4444; margin-top:25px; }
+#btnLogout:hover { background: #c12727; }
+@keyframes modalFade { 0% { transform: translateY(-30px); opacity:0; } 100% { transform: translateY(0); opacity:1; } }
+</style>
+</head>
+<body>
+
+<!-- LOGIN MODAL -->
+<div id="authModal" class="modal-backdrop" style="display:flex">
+  <div class="modal">
+    <h2 id="authTitle">Login</h2>
+    <input id="authId" placeholder="Login ID" /><br>
+    <input id="authPwd" type="password" placeholder="Password" /><br>
+    <button id="btnAuth">Continue</button><br>
+    <span id="switchAuthMode">Create Account</span>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div class="container" id="appContainer">
+  <h1>💊 Medicine Reminder</h1>
+  <form id="reminderForm">
+    <input id="medName" placeholder="Medicine Name" required />
+    <input id="datetime" type="datetime-local" required />
+    <select id="repeat">
+      <option value="none">No repeat</option>
+      <option value="daily">Daily</option>
+    </select>
+    <button type="submit">Add Reminder</button>
+  </form>
+  <div class="list" id="reminderList"></div>
+  <button id="btnLogout">Logout</button>
+</div>
+
+<!-- REMINDER MODAL -->
+<div id="modalBackdrop" class="modal-backdrop">
+  <div class="modal">
+    <h2>Time to take your medicine</h2>
+    <p id="modalText"></p>
+    <button id="btnTaken">Taken</button>
+    <button id="btnSnooze">Snooze 5 min</button>
+  </div>
+</div>
+
+<script>
+// JS Logic (same as before)
+let mode="login", currentUser=null;  
+let reminders=[], currentAlarm=null;  
+let audioCtx, oscillator, gainNode;
+
+function initAudio() {
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 0.2;
+    gainNode.connect(audioCtx.destination);
+  }
+}
+function startBeep() {
+  if(!audioCtx) initAudio();
+  oscillator = audioCtx.createOscillator();
+  oscillator.type = 'sine';
+  oscillator.frequency.value = 880;
+  oscillator.connect(gainNode);
+  oscillator.start();
+  oscillator._ramp = setInterval(()=>{
+    oscillator.frequency.setValueAtTime(oscillator.frequency.value===880?1100:880,audioCtx.currentTime);
+  }, 500);
+}
+function stopBeep() {
+  if(!oscillator) return;
+  clearInterval(oscillator._ramp);
+  oscillator.stop();
+  oscillator.disconnect();
+  oscillator=null;
+}
+
+const authModal=document.getElementById('authModal');  
+const authId=document.getElementById('authId');  
+const authPwd=document.getElementById('authPwd');  
+const btnAuth=document.getElementById('btnAuth');  
+const switchAuthMode=document.getElementById('switchAuthMode');  
+const appContainer=document.getElementById('appContainer');  
+const form=document.getElementById('reminderForm');  
+const medName=document.getElementById('medName');  
+const datetime=document.getElementById('datetime');  
+const repeat=document.getElementById('repeat');  
+const listEl=document.getElementById('reminderList');  
+const modal=document.getElementById('modalBackdrop');  
+const modalText=document.getElementById('modalText');  
+const btnTaken=document.getElementById('btnTaken');  
+const btnSnooze=document.getElementById('btnSnooze');  
+const btnLogout=document.getElementById('btnLogout');  
+
+// User management
+function getAllUsers(){return JSON.parse(localStorage.getItem('md_users')||'{}');}  
+function saveAllUsers(users){localStorage.setItem('md_users',JSON.stringify(users));}  
+function saveReminders(){if(currentUser) localStorage.setItem('md_reminders_'+currentUser,JSON.stringify(reminders));}  
+function showAuth(){authModal.style.display='flex';appContainer.style.display='none';}  
+function loginUser(id){currentUser=id;authModal.style.display='none';appContainer.style.display='block';loadReminders();}  
+
+btnAuth.addEventListener('click',()=>{  
+  const id=authId.value.trim(); const pwd=authPwd.value.trim();  
+  if(!id||!pwd){alert("Enter both fields"); return;}  
+  const users=getAllUsers();  
+  if(mode==='login'){if(users[id]===pwd){loginUser(id);} else{alert("Invalid");}}  
+  else{users[id]=pwd; saveAllUsers(users); loginUser(id);}  
+});  
+
+switchAuthMode.addEventListener('click',()=>{  
+  mode=mode==='login'?'signup':'login';  
+  switchAuthMode.textContent = mode==='login'?'Create Account':'Back to Login';  
+  document.getElementById('authTitle').textContent = mode==='login'?'Login':'Create Account';  
+});  
+
+btnLogout.addEventListener('click',()=>{currentUser=null;showAuth();});  
+
+// Reminder management
+form.addEventListener('submit',e=>{  
+  e.preventDefault();  
+  reminders.push({id:Date.now(),med:medName.value,timeISO:new Date(datetime.value).toISOString(),repeat:repeat.value,active:true,lastTriggeredISO:null});  
+  saveReminders(); renderList(); form.reset();  
+});  
+
+function loadReminders(){reminders=JSON.parse(localStorage.getItem('md_reminders_'+currentUser)||'[]'); renderList(); }  
+function renderList(){  
+  listEl.innerHTML='';  
+  reminders.forEach(r=>{  
+    const div=document.createElement('div'); div.className='reminder';  
+    div.innerHTML=`<b>${r.med}</b> ${new Date(r.timeISO).toLocaleString()}   
+    <button onclick="editReminder(${r.id})">Edit</button>  
+    <button onclick="deleteReminder(${r.id})">Delete</button>`;  
+    listEl.appendChild(div);  
+  });  
+}  
+window.editReminder=function(id){  
+  const r=reminders.find(x=>x.id===id); if(!r) return;  
+  medName.value=r.med;  
+  datetime.value=new Date(r.timeISO).toISOString().slice(0,16);  
+  repeat.value=r.repeat;  
+  reminders=reminders.filter(x=>x.id!==id); saveReminders(); renderList();  
+}  
+window.deleteReminder=function(id){reminders=reminders.filter(x=>x.id!==id); saveReminders(); renderList();}  
+
+// Alarm check
+function checkAlarms(){  
+  const now=new Date();  
+  reminders.forEach(r=>{  
+    if(!r.active) return;  
+    if(new Date(r.timeISO)<=now && currentAlarm!==r.id){  
+      currentAlarm=r.id;  
+      modalText.textContent=r.med+' at '+new Date(r.timeISO).toLocaleTimeString();  
+      modal.style.display='flex';  
+      startBeep();  
+    }  
+  });  
+}  
+btnTaken.addEventListener('click',()=>{  
+  stopBeep();  
+  const r=reminders.find(x=>x.id===currentAlarm);  
+  if(r.repeat==='daily'){const d=new Date(r.timeISO); d.setDate(d.getDate()+1); r.timeISO=d.toISOString();}  
+  else r.active=false;  
+  saveReminders(); renderList(); modal.style.display='none'; currentAlarm=null;  
+});  
+btnSnooze.addEventListener('click',()=>{  
+  stopBeep();  
+  const r=reminders.find(x=>x.id===currentAlarm);  
+  const d=new Date(); d.setMinutes(d.getMinutes()+5); r.timeISO=d.toISOString();  
+  saveReminders(); renderList(); modal.style.display='none'; currentAlarm=null;  
+});  
+
+setInterval(checkAlarms,1000);  
+document.addEventListener('click', ()=>{if(!audioCtx) initAudio();},{once:true});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(reg => console.log('Service Worker registered', reg))
+      .catch(err => console.error('SW registration failed', err));
+  });
+}
+</script>
+
+</body>
+</html>
